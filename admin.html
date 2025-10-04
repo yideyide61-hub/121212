@@ -1,0 +1,71 @@
+<!-- public/admin.html -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Admin - Submissions</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; background:#f3f4f6; padding:16px; }
+    .card { background:white; padding:12px; border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,0.06); margin-bottom:12px; }
+    img { max-width:150px; border-radius:6px; border:1px solid #e5e7eb; }
+    .top { display:flex; align-items:center; justify-content:space-between; }
+    button { padding:8px 10px; border-radius:6px; border:none; background:#1f2937; color:white; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h1>Admin: submissions</h1>
+    <div>
+      <button id="backBtn">Back</button>
+    </div>
+  </div>
+
+  <div id="list"></div>
+
+<script>
+  const token = localStorage.getItem('token');
+  if (!token) {
+    alert('Please login as admin first');
+    window.location.href = '/login.html';
+  }
+
+  document.getElementById('backBtn').addEventListener('click', ()=> window.location.href = '/upload.html');
+
+  async function loadSubmissions() {
+    try {
+      const res = await fetch('/api/admin/submissions', {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed');
+      const list = data.list || [];
+      const container = document.getElementById('list');
+      container.innerHTML = '';
+      if (!list.length) { container.innerHTML = '<p>No submissions</p>'; return; }
+      list.forEach(s => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        let html = `<div class="top"><div><strong>${s.title}</strong><div style="font-size:12px;color:#6b7280">${new Date(s.createdAt).toLocaleString()}</div></div></div>`;
+        html += `<p>${s.description || ''}</p>`;
+        html += `<p><strong>From:</strong> ${s.user ? (s.user.email || '-') : (s.emailAtSubmission || '-')}</p>`;
+        if (s.images && s.images.length) {
+          html += '<div style="display:flex; gap:8px; margin-top:8px;">';
+          s.images.forEach(u => {
+            html += `<div><a href="${u}" target="_blank"><img src="${u}" /></a></div>`;
+          });
+          html += '</div>';
+        }
+        html += `<pre style="margin-top:8px;background:#f9fafb;padding:8px;border-radius:6px">${JSON.stringify(s.otherInfo,null,2)}</pre>`;
+        div.innerHTML = html;
+        container.appendChild(div);
+      });
+    } catch (e) {
+      alert('Load failed: ' + e.message);
+    }
+  }
+
+  loadSubmissions();
+</script>
+</body>
+</html>

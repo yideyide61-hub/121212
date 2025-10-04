@@ -1,0 +1,229 @@
+<!-- public/upload.html -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Upload images</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; background:#f7fafc; padding:20px; }
+    .container { max-width:980px; margin:20px auto; background:white; padding:18px; border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,0.06);}
+    .flex { display:flex; gap:12px; align-items:center; }
+    input, textarea, button { padding:10px; border-radius:6px; border:1px solid #d1d5db; }
+    button { cursor:pointer; background:#2563eb; color:white; border:none; }
+    .thumb { width:120px; height:80px; object-fit:cover; border-radius:6px; border:1px solid #e5e7eb; }
+    .file-row { display:flex; gap:12px; align-items:center; margin-top:8px; padding:8px; border-radius:6px; border:1px solid #eee;}
+    .progress { height:8px; background:#e6e6e6; border-radius:8px; width:200px; overflow:hidden; }
+    .progress > .bar { height:100%; width:0%; background:#10b981; transition:width .2s; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h2>Upload images (max 20)</h2>
+      <div>
+        <button id="gotoAdmin">Admin</button>
+        <button id="logoutBtn" style="background:#ef4444; margin-left:8px;">Logout</button>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <label>Title</label><br/>
+      <input id="title" placeholder="Submit title" style="width:100%; margin-top:6px;" />
+    </div>
+
+    <div style="margin-top:12px;">
+      <label>Description / Info</label><br/>
+      <textarea id="description" rows="3" style="width:100%; margin-top:6px;"></textarea>
+    </div>
+
+    <div style="margin-top:12px;">
+      <label>Other info (JSON object is allowed)</label><br/>
+      <textarea id="otherInfo" rows="2" style="width:100%; margin-top:6px;" placeholder='{"orderId":"123", "notes":"..." }'></textarea>
+    </div>
+
+    <div style="margin-top:12px;">
+      <input id="fileInput" type="file" accept="image/*" multiple />
+      <div style="margin-top:6px; color:#dc2626;" id="limitMsg"></div>
+    </div>
+
+    <div id="previewList" style="margin-top:12px;"></div>
+
+    <div style="display:flex; gap:10px; margin-top:12px;">
+      <button id="startUpload">Upload Files</button>
+      <button id="submitBtn" style="background:#059669;">Submit to admin</button>
+    </div>
+
+    <div id="status" style="margin-top:12px;color:green"></div>
+  </div>
+
+<script>
+  const MAX_FILES = 20;
+  let selectedFiles = []; // File objects
+  let uploadedUrls = [];  // uploaded file URLs returned from server
+
+  const token = localStorage.getItem('token');
+  if (!token) {
+    window.location.href = '/login.html';
+  }
+
+  document.getElementById('logoutBtn').addEventListener('click', ()=> {
+    localStorage.removeItem('token');
+    window.location.href = '/login.html';
+  });
+
+  document.getElementById('gotoAdmin').addEventListener('click', ()=> {
+    window.location.href = '/admin.html';
+  });
+
+  const fileInput = document.getElementById('fileInput');
+  const previewList = document.getElementById('previewList');
+  const limitMsg = document.getElementById('limitMsg');
+  const status = document.getElementById('status');
+
+  fileInput.addEventListener('change', (e)=> {
+    const files = Array.from(e.target.files);
+    if (files.length > MAX_FILES) {
+      limitMsg.textContent = `You selected ${files.length} files — maximum is ${MAX_FILES}.`;
+      fileInput.value = '';
+      return;
+    }
+    limitMsg.textContent = '';
+    selectedFiles = files;
+    uploadedUrls = [];
+    renderPreview();
+  });
+
+  function renderPreview() {
+    previewList.innerHTML = '';
+    selectedFiles.forEach((file, idx) => {
+      const row = document.createElement('div');
+      row.className = 'file-row';
+      const img = document.createElement('img');
+      img.className = 'thumb';
+      img.src = URL.createObjectURL(file);
+      const name = document.createElement('div');
+      name.style.flex = '1';
+      name.innerHTML = `<strong>${file.name}</strong><div style="font-size:12px;color:#6b7280">${Math.round(file.size/1024)} KB</div>`;
+      const progressWrap = document.createElement('div');
+      progressWrap.className = 'progress';
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      progressWrap.appendChild(bar);
+      const statusText = document.createElement('div');
+      statusText.style.fontSize='12px';
+      statusText.style.marginLeft='8px';
+      statusText.textContent = 'Waiting';
+      row.appendChild(img);
+      row.appendChild(name);
+      row.appendChild(progressWrap);
+      row.appendChild(statusText);
+      previewList.appendChild(row);
+
+      // attach metadata for later
+      file._ui = { bar, statusText, row };
+    });
+  }
+
+  // Upload files individually so we can show per-file progress
+  document.getElementById('startUpload').addEventListener('click', async () => {
+    if (!selectedFiles.length) { alert('Select files'); return; }
+    if (selectedFiles.length > MAX_FILES) { alert(`Max ${MAX_FILES}`); return; }
+    uploadedUrls = [];
+    status.textContent = '';
+    for (let i = 0; i < selectedFiles.length; ++i) {
+      const file = selectedFiles[i];
+      file._ui.statusText.textContent = 'Uploading...';
+      try {
+        const url = await uploadSingle(file, (percent) => {
+          file._ui.bar.style.width = percent + '%';
+        });
+        uploadedUrls.push(url);
+        file._ui.statusText.textContent = 'Uploaded';
+      } catch (e) {
+        console.error('Upload failed', e);
+        file._ui.statusText.textContent = 'Failed';
+        alert('Some uploads failed: ' + (e.message || e));
+      }
+    }
+    status.textContent = 'All uploads finished (uploaded ' + uploadedUrls.length + ' files).';
+  });
+
+  function uploadSingle(file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/upload-single');
+      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded * 100) / e.total);
+          onProgress(pct);
+        }
+      });
+      xhr.addEventListener('load', () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            resolve(data.url);
+          } catch (err) {
+            reject(new Error('Invalid server response'));
+          }
+        } else {
+          let msg = 'Upload failed';
+          try { msg = JSON.parse(xhr.responseText).message || msg; } catch {}
+          reject(new Error(msg));
+        }
+      });
+      xhr.addEventListener('error', () => reject(new Error('Network error')));
+      const form = new FormData();
+      form.append('image', file);
+      xhr.send(form);
+    });
+  }
+
+  // Submit metadata + images
+  document.getElementById('submitBtn').addEventListener('click', async () => {
+    const title = document.getElementById('title').value.trim();
+    const description = document.getElementById('description').value.trim();
+    let otherInfo = {};
+    const otherText = document.getElementById('otherInfo').value.trim();
+    if (!title) { alert('Please add a title'); return; }
+    if (!uploadedUrls.length && selectedFiles.length) {
+      // auto-upload if not uploaded yet
+      const doUpload = confirm('Files not uploaded yet. Upload now?');
+      if (!doUpload) return;
+      await document.getElementById('startUpload').click();
+    }
+    try {
+      if (otherText) {
+        try { otherInfo = JSON.parse(otherText); } catch (e) {
+          const ok = confirm('Other info is not valid JSON. Send it as plain text? (OK = send as plain, Cancel = edit JSON)');
+          if (!ok) return;
+          otherInfo = { raw: otherText };
+        }
+      }
+      const res = await fetch('/api/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify({ title, description, images: uploadedUrls, otherInfo })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Submit failed');
+      alert('Submitted successfully! Submission ID: ' + data.submissionId);
+      // clear UI
+      selectedFiles = [];
+      uploadedUrls = [];
+      document.getElementById('title').value = '';
+      document.getElementById('description').value = '';
+      document.getElementById('otherInfo').value = '';
+      fileInput.value = '';
+      previewList.innerHTML = '';
+      status.textContent = '';
+    } catch (e) {
+      alert('Submit error: ' + e.message);
+    }
+  });
+
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<!-- public/register.html -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Register</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    /* Minimal styles - replace with Tailwind if you want */
+    body { font-family: Arial, sans-serif; background:#f3f4f6; padding:24px; }
+    .card { background:white; max-width:420px; margin:30px auto; padding:20px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.06);}
+    input, button { width:100%; padding:10px; margin-top:8px; border-radius:6px; border:1px solid #ddd; }
+    button { cursor:pointer; background:#1f6feb; color:white; border:none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Create account</h2>
+    <input id="name" placeholder="Full name (optional)" />
+    <input id="email" placeholder="Email" />
+    <input id="password" type="password" placeholder="Password" />
+    <button id="registerBtn">Register</button>
+    <p style="margin-top:12px">Already have account? <a href="/login.html">Login</a></p>
+    <div id="msg" style="margin-top:8px;color:red"></div>
+  </div>
+
+  <script>
+    document.getElementById('registerBtn').addEventListener('click', async () => {
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const msg = document.getElementById('msg');
+      msg.textContent = '';
+      if (!email || !password) { msg.textContent = 'Email and password required'; return; }
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ email, password, name })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Register failed');
+        // store token
+        localStorage.setItem('token', data.token);
+        window.location.href = '/upload.html';
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    });
+  </script>
+</body>
+</html>
